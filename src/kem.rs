@@ -29,7 +29,7 @@
 // (seed_pke ‖ σ), seed_pke first. PKE.Keygen then does its own SHA3-512 split
 // of seed_pke into (seed_dk, seed_ek). See the architecture note in pke.rs.
 //
-// ── Constant-time discipline (spec §5, CLAUDE.md) ─────────────────────────────
+// ── Constant-time discipline (spec §5) ───────────────────────────────────────
 // Decaps must not leak, via timing or the returned key, whether decryption
 // succeeded. We therefore:
 //   • always run G and the re-encryption, feeding an all-zero message on
@@ -441,7 +441,10 @@ mod tests {
         let k = decaps::<Hqc128>(&dk, &all_zeros);
         let ek_hash = hash::h_ek(&ek.to_bytes());
         let expected = hash::j(&ek_hash, &dk.sigma, &all_zeros);
-        assert_eq!(k, expected, "all-zeros ciphertext must yield the J-based rejection key");
+        assert_eq!(
+            k, expected,
+            "all-zeros ciphertext must yield the J-based rejection key"
+        );
     }
 
     // ── Compressed secret key round-trip reproduces decaps behavior ───────────

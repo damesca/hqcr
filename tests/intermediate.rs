@@ -17,6 +17,10 @@
 // HQC-128 `salt` spills into seed1). We reproduce exactly that, then re-derive
 // every intermediate through the public API — no DRBG, fully deterministic.
 //
+// Gotcha: because this passthrough bypasses the DRBG, the shared secret `K`
+// produced here does NOT equal the `.rsp` KAT `ss` for the same count — the two
+// harnesses consume different inputs. Use `tests/kat.rs` for `.rsp` byte-equality.
+//
 // ── Scope (public-API subset) ─────────────────────────────────────────────────
 // Everything reachable through the public API is reproduced in the reference
 // format and order. The four RS-decoder-internal lines (syndromes, σ(x), z(x),

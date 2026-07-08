@@ -1,31 +1,24 @@
 # hqcr
 
+[![CI](https://github.com/damesca/hqcr/actions/workflows/rust.yml/badge.svg)](https://github.com/damesca/hqcr/actions/workflows/rust.yml)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](LICENSE-APACHE)
+
 A pure-Rust implementation of **HQC (Hamming Quasi-Cyclic)**, the code-based
 post-quantum KEM selected by NIST in March 2025. Includes both the IND-CPA
 public-key encryption scheme (HQC-PKE) and the IND-CCA2 key-encapsulation
 mechanism (HQC-KEM) for all three parameter sets: **HQC-128 / HQC-192 / HQC-256**.
 
-## ⚠️ Status — learning project, not production-ready
+## ⚠️ Status — not production-ready
 
-This crate was written as a **learning exercise** to understand the internals of
-a modern code-based KEM end to end — finite-field arithmetic, concatenated
-Reed-Muller / Reed-Solomon codes, quasi-cyclic polynomial multiplication, and
-the salted Fujisaki–Okamoto transform.
+This crate was written as a **learning exercise** to understand the internals of **HQC** and the optimizations involved.
 
 **Do not use it to protect anything real.** In particular:
 
-- It has **not** received an independent security review, side-channel audit, or
-  formal constant-time verification.
-- The implementation was developed **with the assistance of AI tools**, and has
-  the limitations that implies — treat every line as needing review.
+- It has **not** received an independent security review.
+- The implementation was developed **with the assistance of AI tools**.
 
 On **correctness**, though, it is in good shape. It is **validated against the
-official NIST KAT (Known Answer Test) vectors**: the harness regenerates
-`pk` / `sk` / `ct` / `ss` from the official `.req` seeds and asserts they match
-the published `.rsp` files **byte-for-byte across all three parameter sets**. It
-also reproduces the reference `intermediates_values` trace step-by-step, and the
-encrypt→decrypt / encaps→decaps round-trips (including implicit rejection) pass
-for every parameter set. See [Running the tests](#running-the-tests).
+official NIST KAT (Known Answer Test) vectors**. See [Running the tests](#running-the-tests).
 
 ## What is HQC?
 
@@ -35,6 +28,18 @@ problem. All arithmetic lives in the ring `R = F₂[X]/(Xⁿ − 1)` with `n` a
 primitive prime. Messages are protected by a concatenated **Reed-Solomon ∘
 Reed-Muller** code, and IND-CCA2 security comes from the salted FO transform
 with implicit rejection (`SFO⊥_m`) layered over the IND-CPA PKE.
+
+```mermaid
+sequenceDiagram
+    participant A as Alice (receiver)
+    participant B as Bob (sender)
+    A->>A: keygen() → (ek, dk)
+    A->>B: ek (public key, 2–7 kB)
+    B->>B: encaps(ek) → (K, c)
+    B->>A: c (ciphertext, 4–14 kB)
+    A->>A: decaps(dk, c) → K
+    note over A,B: Both hold the same K (32 B) — never transmitted
+```
 
 - **Spec:** [HQC specifications, 22/08/2025](https://pqc-hqc.org/doc/hqc_specifications_2025_08_22.pdf)
 - **Paper:** Aguilar-Melchor et al., *Efficient Encryption from Random
@@ -52,7 +57,7 @@ src/
 ├── lib.rs              Crate root: module wiring + public re-exports
 ├── params.rs           HqcParams trait + Hqc128 / Hqc192 / Hqc256 constants
 │
-├── gf.rs               GF(2^8) arithmetic (log/exp tables) for Reed-Solomon
+├── gf.rs               GF(2^8) arithmetic (branch-free, table-free) for Reed-Solomon
 │
 ├── poly/
 │   ├── mod.rs          Poly<P>: bit-packed ring element [u64; N_WORDS], XOR add
@@ -63,7 +68,7 @@ src/
 ├── codes/
 │   ├── mod.rs          C.Encode / C.Decode (the RS ∘ RM concatenation)
 │   ├── reed_muller.rs  RM(1,7), duplicated; FHT-based decoder
-│   └── reed_solomon.rs Shortened RS over GF(2^8); Berlekamp–Massey + Chien
+│   └── reed_solomon.rs Shortened RS over GF(2^8); Berlekamp–Massey + CT root finding
 │
 ├── parsing.rs          Wire-format (de)serialization of keys and ciphertexts
 ├── hash.rs             Keccak roles: G, H, J, the I seed-split, and the XOF
@@ -71,26 +76,52 @@ src/
 └── kem.rs              HQC-KEM: Keygen / Encaps / Decaps (IND-CCA2, SFO⊥_m)
 ```
 
-Design notes worth knowing:
+## Design notes
 
-- **Three parameter sets, always compiled.** Generic code is parameterized over
-  the `HqcParams` trait; `Hqc128`, `Hqc192`, `Hqc256` are zero-sized type
-  markers carrying the compile-time constants.
-- **No heap for ring elements.** `Poly<P>` is a fixed `[u64; MAX_N_WORDS]` array
-  on the stack, which keeps zeroization simple and avoids allocator noise.
-- **Constant-time intent.** Secret-dependent paths (`kem::decaps` selection, the
-  secret-times-ciphertext multiply, the code decoders) are written branchless
-  using the `subtle` crate. This is *intent*, not *audited fact* — see the
-  status note above.
-- **Zeroization.** Secret key material, seeds, and ephemeral randomness are
-  wrapped in `Zeroizing` / `ZeroizeOnDrop`.
+The organizing principle behind the implementation is **where secret data
+flows**: public-only operations take the fastest straightforward algorithm,
+while secret-dependent ones take a **constant-time** variant (identical
+instruction trace and memory-access pattern regardless of the secret), even at a
+performance cost. The features below follow from that split.
 
-The dense×dense ring multiply (the decrypt hot path) uses limb-level
-**Karatsuba** with a carry-less word-multiply leaf; on x86-64 built with
-`+pclmulqdq` that leaf becomes a single `pclmulqdq` instruction (see
-[Benchmarks](#benchmarks)). For the full design rationale and the remaining
-roadmap (constant-time / zeroize audit, crate metadata), see
-[`CLAUDE.md`](./CLAUDE.md).
+> Constant-time is *implementation intent*, not independently audited fact — see
+> the status note near the top and [`docs/SECURITY-AUDIT.md`](docs/SECURITY-AUDIT.md).
+
+What's implemented:
+
+- **Ring multiplication in two modes** — a fast `O(ω·N_words)` sparse×dense
+  multiply for the public keygen/encrypt paths, and a constant-time limb-level
+  **Karatsuba** dense×dense multiply for the secret-key decrypt path.
+- **Optional hardware carry-less multiply** — the default build is **100%
+  safe Rust** (zero `unsafe`), using a branch-free portable Karatsuba leaf.
+  Opting in with `RUSTFLAGS="-C target-feature=+pclmulqdq"` swaps that leaf for a
+  single `pclmulqdq` instruction — the crate's *only* `unsafe`, one block — for a
+  **3–4× decaps speedup** (see [Benchmark results](#benchmark-results)). The
+  choice is yours: keep it `unsafe`-free, or trade one audited block for speed.
+- **Branch-free, table-free GF(2⁸)** — carry-less `gf_mul` + fixed reduction and
+  an `a²⁵⁴` addition-chain `gf_inv`; no secret-indexed table lookups.
+- **Two role-specific fixed-weight samplers** — a rejection sampler for the
+  secret `x, y` (matches the reference; not constant-time by design), and a
+  constant-time Barrett multiply-shift sampler for the ephemeral `r1, r2, e`.
+- **Constant-time Reed-Solomon decoder** — full syndrome computation →
+  constant-time **Berlekamp–Massey** → branchless full-scan root finding with
+  inline **Forney** correction (no Chien-search position leak) → single validity
+  bit.
+- **Constant-time Reed-Muller decoder** — **Fast Hadamard Transform** with an
+  argmax that scans all 128 positions without early exit.
+- **Constant-time KEM decapsulation** — always re-encrypts, compares with
+  `ConstantTimeEq`, and selects the real vs. implicit-rejection key branchlessly
+  (`SFO⊥_m`).
+- **Zeroization enforced at compile time** — secret types derive `ZeroizeOnDrop`
+  (guarded by a build-time assertion); seeds, `σ`, `θ`, `m'`, and RS-decode
+  buffers are `Zeroizing`.
+- **Compact keys, no heap for ring elements** — the decapsulation key is just the
+  32-byte `seed_KEM`; `Poly<P>` is a fixed stack array.
+- **Three parameter sets, always compiled** — generic over the `HqcParams`
+  trait; `Hqc128 / Hqc192 / Hqc256` are zero-sized markers, no runtime dispatch.
+
+For the rationale behind each choice — *why* each optimization and constant-time
+measure lives where it does — see [**Implementation notes** in `docs/HQC.md`](docs/HQC.md#10-implementation-notes-this-crate).
 
 ## Building
 
@@ -129,15 +160,6 @@ RUSTFLAGS="-C target-cpu=native" cargo build --release
 
 # PowerShell
 $env:RUSTFLAGS="-C target-cpu=native"; cargo build --release
-```
-
-### KAT feature — byte-for-byte validation harness
-
-The KAT and intermediate-values harnesses are gated behind the `kat` feature so
-they don't ship in the library. Compile them in only for testing:
-
-```bash
-cargo test --features kat --test kat -- --nocapture
 ```
 
 ### Summary
@@ -276,34 +298,8 @@ diff tests/hqc-1/intermediates_values tests/hqc-1/intermediates_values.our
 
 ### Benchmarks
 
-Criterion benchmarks cover the ring-multiplication hot path (both modes) and the
-full KEM operations, across all three parameter sets:
-
-```bash
-cargo bench                              # everything
-cargo bench --bench bench -- poly_mul    # just the multiplication group
-cargo bench --bench bench -- kem         # just keygen / encaps / decaps
-```
-
-The `poly_mul` group reports `sparse_dense` (Mode A, the keygen / encrypt path)
-and `dense_ct` (Mode B, the constant-time decrypt path) per parameter set. The
-`kem` group times `keygen` / `encaps` / `decaps`. HTML reports land in
-`target/criterion/`.
-
-Mode B uses limb-level Karatsuba with a carry-less word-multiply leaf. To
-benchmark the hardware `pclmulqdq` variant (see [Building](#building)):
-
-```bash
-# bash
-RUSTFLAGS="-C target-feature=+pclmulqdq" cargo bench --bench bench -- poly_mul
-
-# PowerShell
-$env:RUSTFLAGS="-C target-feature=+pclmulqdq"; cargo bench --bench bench -- poly_mul
-```
-
-Criterion compares against the previous run automatically, so run once without
-the flag (portable baseline) then once with it to see the speedup on
-`dense_ct/hqc128|192|256`.
+See [Benchmark results](#benchmark-results) for the run commands and the
+measured numbers together.
 
 ## Sampler distribution analysis
 
@@ -327,11 +323,12 @@ sampler card shows:
 - **χ²/dof** — goodness-of-fit against the ideal flat distribution; values
   near 1.0 indicate an unbiased sampler.
 
-`sample_fixed_weight` (secret x/y) and `sample_fixed_weight_mod` (ephemeral
-r1/r2/e) should both read χ²/dof ≈ 1.0. The `mod` sampler may show a barely
-visible excess at the very lowest positions (its backward duplicate-resolution
-step maps collisions to small indices), but it is too small to see at typical
-trial counts.
+`sample_fixed_weight` (secret x/y), `sample_fixed_weight_mod` (ephemeral
+r1/r2/e), and `sample_uniform` (public h, each bit ~ Bernoulli(1/2)) should
+all read χ²/dof ≈ 1.0. The `mod` sampler may show a barely visible excess at
+the very lowest positions (its backward duplicate-resolution step maps
+collisions to small indices), but it is too small to see at typical trial
+counts.
 
 ## Benchmark results
 
@@ -340,6 +337,20 @@ The ± value is half the width of Criterion's confidence interval, not the
 standard deviation.
 
 **Hardware**: i7-13620H 2.40 GHz processor, 16 GB RAM
+
+Criterion benchmarks cover the ring-multiplication hot path (both modes) and the
+full KEM operations, across all three parameter sets:
+
+```bash
+cargo bench                              # everything
+cargo bench --bench bench -- poly_mul    # just the multiplication group
+cargo bench --bench bench -- kem         # just keygen / encaps / decaps
+```
+
+The `poly_mul` group reports `sparse_dense` (Mode A, the keygen / encrypt path)
+and `dense_ct` (Mode B, the constant-time decrypt path) per parameter set. The
+`kem` group times `keygen` / `encaps` / `decaps`. HTML reports land in
+`target/criterion/`.
 
 ### Portable build (`cargo bench`)
 
@@ -358,7 +369,20 @@ sparse×dense multiplies plus the RMRS encode.
 
 ### With `pclmulqdq` (`RUSTFLAGS="-C target-feature=+pclmulqdq" cargo bench`)
 
-Hardware carry-less multiply leaf via the `pclmulqdq` instruction.
+Hardware carry-less multiply leaf via the `pclmulqdq` instruction (see
+[Building](#building)):
+
+```bash
+# bash
+RUSTFLAGS="-C target-feature=+pclmulqdq" cargo bench --bench bench -- poly_mul
+
+# PowerShell
+$env:RUSTFLAGS="-C target-feature=+pclmulqdq"; cargo bench --bench bench -- poly_mul
+```
+
+Criterion compares against the previous run automatically, so run once without
+the flag (portable baseline) then once with it to see the speedup on
+`dense_ct/hqc128|192|256`.
 
 | Operation | HQC-128 | HQC-192 | HQC-256 |
 |:--|--:|--:|--:|
@@ -378,4 +402,4 @@ Hardware carry-less multiply leaf via the `pclmulqdq` instruction.
 
 ## License
 
-Licensed under either of **MIT** or **Apache-2.0** at your option.
+Licensed under either of [**MIT**](LICENSE-MIT) or [**Apache-2.0**](LICENSE-APACHE) at your option.

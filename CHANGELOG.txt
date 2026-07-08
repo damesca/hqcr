@@ -1,0 +1,29 @@
+hqcr — CHANGELOG
+Pure-Rust HQC post-quantum KEM. One line per commit (master), newest first.
+
+a87a295  2026-06-30  Merge branch 'master'
+1324108  2026-06-29  Minor edits and crate version update
+12fb5b6  2026-06-29  Constant-time Reed-Solomon / GF(2^8) decoder
+14b6521  2026-06-26  GitHub Actions CI (fmt, clippy, tests, KAT, pclmulqdq)
+20742d5  2026-06-25  Add kem_usage example
+50c8a60  2026-06-25  Revision of tests
+1ba3b5d  2026-06-25  rustfmt, clippy, crate metadata
+59c1f6b  2026-06-25  Documentation and benchmark results
+7b8fc1c  2026-06-23  Hide deterministic API (kem module only, not re-exported)
+b01756a  2026-06-23  Constant-time and zeroize audits
+042e22a  2026-06-12  Minor change
+d26894b  2026-06-12  Rename crate to 'hqcr'
+911b16c  2026-06-11  Dense×dense multiply: Karatsuba + optional pclmulqdq
+3af1367  2026-06-11  Add criterion benchmarks
+f765e41  2026-06-11  Cleaner public interface in lib.rs
+d8fefed  2026-06-11  All KAT vectors pass (all three sets)
+f495393  2026-06-11  Add sampler_distribution example
+4581e83  2026-06-10  Fix sampling algorithms to match reference
+aeb163d  2026-06-09  Add Barrett-reduction sampler
+da66203  2026-06-09  Add README content
+4900cd9  2026-06-09  Implement kem module (SFO⊥_m); full KEM functional
+bc7fc7e  2026-06-05  Fill hash and pke modules; fix poly/mul
+d866f95  2026-06-03  Fill codes module (RS ∘ RM)
+f33021d  2026-06-02  Fill poly module
+d4af026  2026-05-29  Base implementation: crate structure, params.rs, gf.rs
+c129e9a  2026-05-29  Initial commit

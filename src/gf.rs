@@ -240,8 +240,8 @@ mod tests {
     fn generator_order_is_255() {
         // α has multiplicative order 255: α^255 == 1, no smaller power does
         assert_eq!(GF_EXP[255], 1);
-        for i in 1..255usize {
-            assert_ne!(GF_EXP[i], 1, "α^{i} == 1 but order should be 255");
+        for (i, &v) in GF_EXP.iter().enumerate().take(255).skip(1) {
+            assert_ne!(v, 1, "α^{i} == 1 but order should be 255");
         }
     }
 

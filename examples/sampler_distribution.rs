@@ -134,7 +134,7 @@ fn run<P: HqcParams>(trials: usize, nonce: u64) -> Vec<SamplerStats> {
         summarize("sample_fixed_weight_mod", P::OMEGA_R, n, trials, &fm),
         // For the uniform sampler the "weight" is the expected number of set
         // bits, N/2; we pass N so expected_p resolves to 1/2 below.
-        summarize("sample_uniform", (n + 1) / 2, n, trials, &un),
+        summarize("sample_uniform", n.div_ceil(2), n, trials, &un),
     ]
 }
 

@@ -100,7 +100,10 @@ pub fn rm_encode(m: u8, multiplicity: usize, out: &mut [u8], bit_offset: usize) 
     for rep in 0..multiplicity {
         let base_bit = bit_offset + rep * 128;
         let base_byte = base_bit / 8;
-        debug_assert!(base_bit.is_multiple_of(8), "rm_encode requires byte-aligned output");
+        debug_assert!(
+            base_bit.is_multiple_of(8),
+            "rm_encode requires byte-aligned output"
+        );
 
         // Write lo (bits 0..63 of codeword) as 8 bytes.
         let lo_bytes = lo.to_le_bytes();
@@ -377,8 +380,8 @@ mod tests {
     fn wht_involution() {
         // WHT(WHT(f)) = 128 * f  (the transform is its own inverse up to scale).
         let mut f = [0i16; 128];
-        for i in 0..128 {
-            f[i] = (i as i16 % 7) - 3; // arbitrary values in [-3, 3]
+        for (i, v) in f.iter_mut().enumerate() {
+            *v = (i as i16 % 7) - 3; // arbitrary values in [-3, 3]
         }
         let original = f;
         wht(&mut f);

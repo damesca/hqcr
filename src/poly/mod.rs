@@ -259,17 +259,24 @@ mod tests {
         // Set two consecutive overflow bits (N and N+1) in the last word.
         // Both must fold back to positions 0 and 1 respectively.
         let last_bit = P::N & 63;
-        assert!(last_bit < 63, "need room for two overflow bits in last word");
+        assert!(
+            last_bit < 63,
+            "need room for two overflow bits in last word"
+        );
         let last_idx = P::N_WORDS - 1;
 
         let mut p = Poly::<P>::zero();
-        p.words[last_idx] |= 1u64 << last_bit;        // bit N   → folds to bit 0
-        p.words[last_idx] |= 1u64 << (last_bit + 1);  // bit N+1 → folds to bit 1
+        p.words[last_idx] |= 1u64 << last_bit; // bit N   → folds to bit 0
+        p.words[last_idx] |= 1u64 << (last_bit + 1); // bit N+1 → folds to bit 1
         p.reduce();
 
         assert_eq!(p.get_bit(0), 1, "bit N must fold to bit 0");
         assert_eq!(p.get_bit(1), 1, "bit N+1 must fold to bit 1");
-        assert_eq!(p.words[last_idx] >> last_bit, 0, "overflow must be cleared after reduce");
+        assert_eq!(
+            p.words[last_idx] >> last_bit,
+            0,
+            "overflow must be cleared after reduce"
+        );
     }
 
     #[test]

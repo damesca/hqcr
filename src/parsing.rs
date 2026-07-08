@@ -192,10 +192,10 @@ mod tests {
 
     #[test]
     fn lengths_match_params() {
-        assert_eq!(ring_bytes::<Hqc128>(), (Hqc128::N + 7) / 8);
+        assert_eq!(ring_bytes::<Hqc128>(), Hqc128::N.div_ceil(8));
         assert_eq!(
             ring_to_bytes(&Poly::<Hqc128>::zero()).len(),
-            (Hqc128::N + 7) / 8
+            Hqc128::N.div_ceil(8)
         );
         assert_eq!(
             v_to_bytes(&Poly::<Hqc128>::zero()).len(),
@@ -210,8 +210,8 @@ mod tests {
     }
 
     fn check_lengths<P: HqcParams>(expected_pk: usize, expected_ct: usize) {
-        assert_eq!(ring_bytes::<P>(), (P::N + 7) / 8);
-        assert_eq!(ring_to_bytes(&Poly::<P>::zero()).len(), (P::N + 7) / 8);
+        assert_eq!(ring_bytes::<P>(), P::N.div_ceil(8));
+        assert_eq!(ring_to_bytes(&Poly::<P>::zero()).len(), P::N.div_ceil(8));
         assert_eq!(v_to_bytes(&Poly::<P>::zero()).len(), P::N1 * P::N2 / 8);
         let pk = pack_public_key::<P>(&[0u8; SEED_BYTES], &Poly::zero());
         assert_eq!(pk.len(), P::PK_BYTES);
@@ -327,7 +327,11 @@ mod tests {
         let p = patterned_poly::<P>(3, P::N);
         let bytes = ring_to_bytes(&p);
         let last = *bytes.last().unwrap();
-        assert_eq!(last & !((1u8 << rem) - 1), 0, "high bits of final byte must be zero");
+        assert_eq!(
+            last & !((1u8 << rem) - 1),
+            0,
+            "high bits of final byte must be zero"
+        );
     }
 
     #[test]

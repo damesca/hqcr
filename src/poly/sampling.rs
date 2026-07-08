@@ -21,7 +21,7 @@
 //
 // History: an earlier revision used a single bespoke rejection sampler (u16) for
 // x/y and the mod sampler for everything; reading the reference proved x/y need
-// sampler #1 specifically. See KAT.md "Sampler fix".
+// sampler #1 specifically.
 //
 // Constant-time contract:
 //   sample_fixed_weight is REJECTION-based and therefore NOT constant time — its

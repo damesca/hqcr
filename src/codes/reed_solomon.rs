@@ -20,8 +20,8 @@
 //     i.e. the message lives in the HIGH positions, parity in the LOW ones.
 //     C.Encode/C.Decode in codes/mod.rs must read symbols with this layout.
 //
-//   * Generator: NOTE — CLAUDE.md asks for the hardcoded g1/g2/g3 from spec
-//     §3.4.2. The constants previously hardcoded here were incorrect (they were
+//   * Generator: NOTE — the spec (§3.4.2) specifies hardcoded g1/g2/g3.
+//     The constants previously hardcoded here were incorrect (they were
 //     palindromic with constant term 1, which no narrow-sense RS generator can
 //     have). We instead build the generator at runtime from its roots α^1..α^{2δ}.
 //     This is mathematically identical to the spec generator and guarantees the
@@ -398,8 +398,8 @@ mod tests {
         // g(α^i) = 0 for i = 1..=2δ by construction.
         for &(_, _, delta) in &[S1, S2, S3] {
             let g = rs_generator(delta);
-            for i in 1..=2 * delta {
-                assert_eq!(gf_poly_eval(&g, GF_EXP[i]), 0, "α^{i} should be a root");
+            for (i, &exp) in GF_EXP.iter().enumerate().take(2 * delta + 1).skip(1) {
+                assert_eq!(gf_poly_eval(&g, exp), 0, "α^{i} should be a root");
             }
         }
     }
@@ -524,7 +524,9 @@ mod tests {
         // Verifies the correction step applies correctly regardless of region.
         for &(n1, k, delta) in &[S1, S2, S3] {
             let nk = 2 * delta;
-            let msg: Vec<u8> = (0..k as u8).map(|i| i.wrapping_mul(5).wrapping_add(3)).collect();
+            let msg: Vec<u8> = (0..k as u8)
+                .map(|i| i.wrapping_mul(5).wrapping_add(3))
+                .collect();
             let mut cw = encode(&msg, n1, delta);
 
             let half = delta / 2;
@@ -537,8 +539,9 @@ mod tests {
             }
             inject_errors(&mut cw, &errors);
 
-            let recovered = rs_decode(&cw, k, delta)
-                .unwrap_or_else(|| panic!("should correct {delta} mixed-region errors (delta={delta})"));
+            let recovered = rs_decode(&cw, k, delta).unwrap_or_else(|| {
+                panic!("should correct {delta} mixed-region errors (delta={delta})")
+            });
             assert_eq!(recovered, msg, "delta={delta}");
         }
     }
@@ -552,7 +555,9 @@ mod tests {
         // Deterministic LCG (no external rng dependency).
         let mut state: u64 = 0x1234_5678_9ABC_DEF0;
         let mut next = || {
-            state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
             (state >> 33) as u32
         };
 
@@ -578,7 +583,10 @@ mod tests {
 
                 let recovered = rs_decode(&received, k, delta)
                     .unwrap_or_else(|| panic!("delta={delta} num={num}: decode returned None"));
-                assert_eq!(recovered, msg, "delta={delta} num={num} positions={positions:?}");
+                assert_eq!(
+                    recovered, msg,
+                    "delta={delta} num={num} positions={positions:?}"
+                );
             }
         }
     }
@@ -669,7 +677,9 @@ mod tests {
         // is unique for ≤ δ errors), with zero padding above degree e.
         for &(n1, k, delta) in &[S1, S2, S3] {
             for num_errors in 1..=delta {
-                let msg: Vec<u8> = (0..k as u8).map(|i| i.wrapping_mul(13).wrapping_add(7)).collect();
+                let msg: Vec<u8> = (0..k as u8)
+                    .map(|i| i.wrapping_mul(13).wrapping_add(7))
+                    .collect();
                 let cw = encode(&msg, n1, delta);
                 let mut received = cw.clone();
                 // Distinct positions, non-zero error values.
@@ -717,7 +727,10 @@ mod tests {
             inject_errors(&mut received, &errors);
             let (s, _) = syndromes(&received, delta);
             let (_sigma, deg) = berlekamp_massey(&s);
-            assert_eq!(deg, num_errors, "deg σ should equal error count {num_errors}");
+            assert_eq!(
+                deg, num_errors,
+                "deg σ should equal error count {num_errors}"
+            );
         }
     }
 }

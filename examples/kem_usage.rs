@@ -4,9 +4,11 @@
 //! parameter sets, covering:
 //!
 //!   1. Key generation, encapsulation, and decapsulation — the happy path.
-//!   2. Implicit rejection: a tampered ciphertext yields a *different* but
+//!   2. Using the shared secret K as an AES-256-GCM key to actually encrypt
+//!      and decrypt a message — the whole point of running a KEM.
+//!   3. Implicit rejection: a tampered ciphertext yields a *different* but
 //!      deterministic key; no panic, no error return.
-//!   3. Compressed secret-key serialization / deserialization round-trip.
+//!   4. Compressed secret-key serialization / deserialization round-trip.
 //!
 //! Run (NEVER executed automatically — provided for the user to run):
 //!
@@ -15,7 +17,9 @@
 //!   cargo run --example kem_usage -- 192
 //!   cargo run --example kem_usage -- 256
 
-use rand_core::OsRng;
+use aes_gcm::aead::{Aead, KeyInit};
+use aes_gcm::{Aes256Gcm, Nonce};
+use rand_core::{OsRng, RngCore};
 
 use hqcr::kem::DecapsulationKey;
 use hqcr::params::{Hqc128, Hqc192, Hqc256, HqcParams};
@@ -60,10 +64,41 @@ fn demo<P: HqcParams>(label: &str) {
     // rejection key derived from the secret σ — indistinguishable by timing.
     let k_recv = decaps::<P>(&dk, &ct);
 
-    assert_eq!(k_send, k_recv, "shared secrets must agree on the valid path");
-    println!("  [1/3] keygen → encaps → decaps … OK");
+    assert_eq!(
+        k_send, k_recv,
+        "shared secrets must agree on the valid path"
+    );
+    println!("  [1/4] keygen → encaps → decaps … OK");
 
-    // ── Step 4: implicit rejection ────────────────────────────────────────────
+    // ── Step 4: use the shared secret for symmetric encryption ────────────────
+    // K is a uniformly-random 32-byte key — exactly an AES-256 key. This is the
+    // whole point of a KEM: the expensive post-quantum handshake establishes K
+    // once, then a fast AEAD like AES-256-GCM does the actual bulk encryption.
+    //
+    // Sender side: instantiate AES-256-GCM straight from k_send.
+    let sender = Aes256Gcm::new_from_slice(&k_send).expect("K is 32 bytes = AES-256 key");
+
+    // A 96-bit nonce, unique per message, transmitted in the clear alongside the
+    // ciphertext (it need not be secret, only never reused with the same key).
+    let mut nonce_bytes = [0u8; 12];
+    OsRng.fill_bytes(&mut nonce_bytes);
+    let nonce = Nonce::from_slice(&nonce_bytes);
+
+    let plaintext = b"HQC established the key; AES-256-GCM encrypts the payload.";
+    let sealed = sender.encrypt(nonce, plaintext.as_ref()).expect("encrypt");
+
+    // Recipient side: rebuild the same cipher from its *own* decapsulated key
+    // k_recv (which equals k_send) and recover the plaintext.
+    let recipient = Aes256Gcm::new_from_slice(&k_recv).expect("K is 32 bytes = AES-256 key");
+    let opened = recipient.decrypt(nonce, sealed.as_ref()).expect("decrypt");
+
+    assert_eq!(
+        opened, plaintext,
+        "AES-GCM round-trip must recover the message"
+    );
+    println!("  [2/4] shared secret → AES-256-GCM encrypt → decrypt … OK");
+
+    // ── Step 5: implicit rejection ────────────────────────────────────────────
     // Flip one byte anywhere in the ciphertext.
     let mut tampered = ct.clone();
     tampered[0] ^= 0xFF;
@@ -77,18 +112,21 @@ fn demo<P: HqcParams>(label: &str) {
         decaps::<P>(&dk, &tampered),
         "implicit rejection must be deterministic"
     );
-    println!("  [2/3] tampered ciphertext → implicit rejection … OK");
+    println!("  [3/4] tampered ciphertext → implicit rejection … OK");
 
-    // ── Step 5: compressed key round-trip ────────────────────────────────────
+    // ── Step 6: compressed key round-trip ────────────────────────────────────
     // The full secret key is re-derived from a single 32-byte seed. Serialize
     // it, reconstruct the key, and confirm decapsulation still works.
     let seed_bytes = dk.to_bytes();
     assert_eq!(seed_bytes.len(), SEED_BYTES);
     let dk2 =
         DecapsulationKey::<P>::from_bytes(&seed_bytes[..]).expect("valid compressed secret key");
-    assert_eq!(decaps::<P>(&dk2, &ct), k_send, "reconstructed key must agree");
-    println!("  [3/3] compress → reconstruct → decaps … OK");
+    assert_eq!(
+        decaps::<P>(&dk2, &ct),
+        k_send,
+        "reconstructed key must agree"
+    );
+    println!("  [4/4] compress → reconstruct → decaps … OK");
 
     println!();
 }
-

@@ -25,8 +25,7 @@
 // would point here first.
 //
 // ── Architecture note: where the seed split lives ─────────────────────────────
-// This follows the authoritative 2025 reference (Saarinen's hqc-py), NOT the
-// simplified "Keygen(seed_dk, seed_ek)" sketch in CLAUDE.md. The KEM (step 12)
+// This follows the authoritative 2025 reference (Saarinen's hqc-py). The KEM
 // expands seed_KEM via the XOF into (seed_pke, σ). One level down, here,
 // PKE.Keygen expands seed_pke into (seed_dk, seed_ek) via the "I" function =
 // SHA3-512(seed_pke ‖ 0x02), provided by `hash::i_pke_seed`. The XOF calls here
@@ -40,8 +39,8 @@
 //                                24-bit BE, rejection, Barrett mod N, redraw-on-dup)
 //   • r2, e, r1 (ephemeral)   ← sample_fixed_weight_mod (ref vect_sample_fixed_weight2:
 //                                4-byte LE, i+((rand·(N−i))>>32), backward dedup)
-// See poly/sampling.rs for both procedures and KAT.md "Sampler fix" for how the
-// split was confirmed against reference_impl/src/vector.c.
+// See poly/sampling.rs for both procedures; the split was confirmed against
+// reference_impl/src/vector.c.
 
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
@@ -103,8 +102,8 @@ pub fn keygen<P: HqcParams>(seed_pke: &[u8; SEED_BYTES]) -> (EncryptionKey<P>, D
     // (y, x) ← sample_fixed_weight ×2 from XOF(seed_dk); y first, then x.
     // The secret vectors use the reference's `vect_sample_fixed_weight1`
     // (24-bit BE, rejection, Barrett mod N, redraw-on-duplicate) — NOT the mod
-    // sampler used for the ephemerals (`vect_sample_fixed_weight2`). See
-    // hqc.c:47-48 and KAT.md "Sampler fix".
+    // sampler used for the ephemerals (`vect_sample_fixed_weight2`); see
+    // hqc.c:47-48.
     let mut xof_dk = hash::xof(&seed_dk[..]);
     let y = sample_fixed_weight::<P>(&mut xof_dk, P::OMEGA);
     let x = sample_fixed_weight::<P>(&mut xof_dk, P::OMEGA);

@@ -120,7 +120,7 @@ constant-time and KAT-correct.
 > **Deviation note.** The reference uses a Gao–Mateer additive FFT for root
 > finding; `hqcr` uses a constant-time **full evaluation** instead (same CT
 > guarantee, far simpler to verify against the decode tests). The FFT is deferred
-> as a performance optimization — Step 20c-opt in `CLAUDE.md`.
+> as a performance optimization (perf-only; not currently planned).
 >
 > **Verification depth.** The Step-20 decoder is verified by source review +
 > dudect timing + the KAT/oracle test suite. Unlike the pre-Step-20 CT paths it
@@ -156,8 +156,8 @@ techniques, mapped to our leak classes:
 (The RM decoder, `reed_muller.c`, is already CT in both the reference and `hqcr` —
 full 128-scan FHT + branchless `find_peaks` argmax.)
 
-Porting plan and its performance implications are written up as **Step 20** in
-`CLAUDE.md`.
+The performance implications of this port are summarized in the README
+benchmark tables.
 
 ---
 
