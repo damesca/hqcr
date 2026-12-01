@@ -137,8 +137,8 @@ fn reduce_wide<P: HqcParams>(acc: &[u64; WIDE_WORDS]) -> Poly<P> {
 pub fn mul_sparse_dense<P: HqcParams>(sparse: &Poly<P>, dense: &Poly<P>) -> Poly<P> {
     let mut acc = [0u64; WIDE_WORDS];
 
-    for word_idx in 0..P::N_WORDS {
-        let mut word = sparse.words[word_idx];
+    for (word_idx, &w) in sparse.words[..P::N_WORDS].iter().enumerate() {
+        let mut word = w;
         while word != 0 {
             // Extract lowest set bit position.
             let lsb = word.trailing_zeros() as usize;

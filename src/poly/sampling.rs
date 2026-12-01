@@ -214,14 +214,14 @@ pub fn sample_fixed_weight_mod<P: HqcParams>(xof: &mut impl XofReader, weight: u
     // positions that land in it (selected branchlessly), never a data-dependent
     // store address.
     let mut poly = Poly::<P>::zero();
-    for word_idx in 0..P::N_WORDS {
+    for (word_idx, out) in poly.words[..P::N_WORDS].iter_mut().enumerate() {
         let wi = word_idx as u32;
         let mut acc = 0u64;
         for k in 0..weight {
             let eq = word_of[k].ct_eq(&wi);
             acc |= u64::conditional_select(&0u64, &bit_of[k], eq);
         }
-        poly.words[word_idx] |= acc;
+        *out |= acc;
     }
     poly
 }
@@ -237,8 +237,8 @@ pub fn sample_fixed_weight_mod<P: HqcParams>(xof: &mut impl XofReader, weight: u
 pub fn sample_uniform<P: HqcParams>(xof: &mut impl XofReader) -> Poly<P> {
     let mut poly = Poly::<P>::zero();
 
-    for i in 0..P::N_WORDS {
-        poly.words[i] = read_u64(xof);
+    for w in poly.words[..P::N_WORDS].iter_mut() {
+        *w = read_u64(xof);
     }
 
     // Zero the bits above N-1 in the last word.
